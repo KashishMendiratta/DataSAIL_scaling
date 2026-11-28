@@ -156,25 +156,16 @@ def run(name, strategy, sample_ratio=None, seed=None, k=None, n_jobs=1, dry_run=
     fps = fingerprint_matrix(frame, CONFIG, n_jobs)
     id_col = '_datasail_id'; smiles_col = '_datasail_smiles'
     sampled = frame.iloc[anchors]
-    run_suffix = f'_{_run_id()}' if _run_id() else ''
-    ds_input = ROOT / 'data/temp' / f'{name}_{strategy}_anchors{run_suffix}.csv'
-    ds_input.parent.mkdir(parents=True, exist_ok=True)
-    sampled[[id_col,smiles_col]].rename(columns={id_col:'id',smiles_col:'smiles'}).to_csv(ds_input,index=False)
-    out = _result_dir(DATASAIL_ROOT, name, f'datasail_scaled_{strategy}')
-    _ensure_fresh_run(out)
-    out.mkdir(parents=True,exist_ok=True)
-    from datasail.sail import sail
+    from src.scaled_splitter import AnchorSplitConfig, ScaledDataSAILSplitter
     start_ds=time.perf_counter()
-    sail(e_type='M', e_data=str(ds_input), techniques=['C1e'], e_sim='ecfp', e_clusters=10,
-         splits=list(ratios.values()), names=split_names, output=str(out), verbosity='W', runs=1, threads=n_jobs)
+    splitter = ScaledDataSAILSplitter(AnchorSplitConfig(
+        splits=ratios, clusters=10, max_sec=100, threads=n_jobs,
+    ))
+    anchor_result = splitter.split_c1e_anchors(
+        dict(zip(sampled[id_col].astype(str), sampled[smiles_col].astype(str)))
+    )
     datasail_seconds=time.perf_counter()-start_ds
-    split_files=sorted((out/'C1e').glob('Molecule_*_splits.tsv'))
-    if not split_files: raise FileNotFoundError(f'No DataSAIL split TSV under {out / "C1e"}')
-    split_table=pd.read_csv(split_files[-1],sep='\t')
-    if not {'ID','Split'}.issubset(split_table.columns): raise ValueError('DataSAIL split file lacks ID/Split columns')
-    split_by_id=dict(zip(split_table.ID.astype(str),split_table.Split.astype(str)))
-    expected=set(sampled[id_col].astype(str))
-    if set(split_by_id)!=expected or len(split_table)!=len(expected): raise ValueError('DataSAIL anchor IDs do not match input IDs exactly')
+    split_by_id=anchor_result.e_splits
     anchor_labels=np.array([split_by_id[x] for x in sampled[id_col].astype(str)])
     rest=np.setdiff1d(np.arange(len(frame)),anchors,assume_unique=True)
     if len(rest):
@@ -196,12 +187,18 @@ def run(name, strategy, sample_ratio=None, seed=None, k=None, n_jobs=1, dry_run=
           'fingerprint':defaults['fingerprint'],'assignment':defaults['assignment'],'n_input_rows':n_input,
           'n_valid_rows':len(frame),'n_invalid_smiles':len(invalid),'invalid_ids':invalid['_datasail_id'].astype(str).tolist(),
           'n_anchor_rows':len(anchors),'split_counts':dict(Counter(labels)),'datasail_seconds':datasail_seconds,
+          'datasail_result_source':'in_memory','datasail_anchor_clusters':10,'datasail_max_sec':100,
           'total_seconds':total_seconds,'runtime_scope':'end-to-end pipeline (load through split and metadata preparation)','n_jobs':n_jobs,
           'git_commit':commit,'git_worktree_dirty':dirty,'python_version':platform.python_version(),
           'container_image':_container_ref(),'condor_job_id':_condor_job_id(),
           'package_versions':{p:importlib.metadata.version(p) for p in ('datasail','numpy','pandas','scikit-learn','rdkit')}}
     (split_root/'run_metadata.json').write_text(json.dumps(meta,indent=2)+'\n')
-    (split_root/'anchor_manifest.json').write_text(json.dumps({'dataset':name,'method':meta['method'],'seed':seed,'sample_ratio':sample_ratio,'anchor_ids':sampled[id_col].astype(str).tolist()},indent=2)+'\n')
+    (split_root/'anchor_manifest.json').write_text(json.dumps({
+        'format_version':2,'dataset':name,'method':meta['method'],'seed':seed,
+        'sample_ratio':sample_ratio,'assignment_source':'datasail_in_memory_return',
+        'anchor_ids':sampled[id_col].astype(str).tolist(),
+        'anchor_splits':{entity_id:split_by_id[entity_id] for entity_id in sampled[id_col].astype(str)},
+    },indent=2)+'\n')
     print(json.dumps(meta,indent=2))
     return meta
 

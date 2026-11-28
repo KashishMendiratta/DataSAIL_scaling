@@ -17,7 +17,7 @@ python experiments/pipelines/full_dataSAIL.py esol freesolv --max-sec 43200
 
 The full DataSAIL pipeline can be resource intensive. Run large datasets individually on a suitable compute slot and use `--max-sec` to bound optimization time. Failed datasets are reported and do not prevent later datasets in the same command from being attempted, except for process-level failures such as an operating-system kill.
 
-Each run writes `train.csv`, `val.csv`, `test.csv`, and `run_metadata.json` below `results/experiments/unified/splits/<dataset>/<method>/`. Scaled runs also write `anchor_manifest.json`, which records the selected anchor IDs. DataSAIL intermediate files are below `results/experiments/unified/datasail/`.
+Each run writes `train.csv`, `val.csv`, `test.csv`, and `run_metadata.json` below `results/experiments/unified/splits/<dataset>/<method>/`. Scaled runs also write `anchor_manifest.json`, which records the selected anchor IDs and their in-memory DataSAIL assignments. Scaled runs no longer require generated DataSAIL TSV files. Full DataSAIL runs still place their file-based inputs and outputs below `data/temp/` and `results/experiments/unified/datasail/`.
 
 ## Analyses
 

@@ -88,7 +88,7 @@ def _jaccard_neighbors_chunked(anchor_fps: np.ndarray, query_fps: np.ndarray,
 
 def _generate_splits(dataset: str, strategy: str, frame: pd.DataFrame, fps: np.ndarray,
                      split_out: Path, n_jobs: int):
-    manifest, label_map, split_path = _load_anchor_labels(dataset, strategy)
+    manifest, label_map, assignment_source = _load_anchor_labels(dataset, strategy)
     ids = frame["_datasail_id"].astype(str).to_numpy()
     id_to_pos = {value: i for i, value in enumerate(ids)}
     anchor_ids = [str(value) for value in manifest["anchor_ids"]]
@@ -131,7 +131,7 @@ def _generate_splits(dataset: str, strategy: str, frame: pd.DataFrame, fps: np.n
             (ROOT / "results/experiments/unified/splits" / dataset /
              f"datasail_scaled_{strategy}" / "anchor_manifest.json").read_bytes()
         ).hexdigest(),
-        "datasail_split_file": str(split_path.relative_to(ROOT)),
+        "anchor_assignment_source": str(assignment_source.relative_to(ROOT)),
         "note": "Anchor IDs and labels reused from saved seed-42 DataSAIL results; only non-anchor labels reassigned with locked k=3.",
     }
     (split_dir / "run_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")

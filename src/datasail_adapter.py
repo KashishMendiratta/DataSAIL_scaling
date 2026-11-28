@@ -48,22 +48,30 @@ def assignments_from_result(result, technique: str, run: int = 0) -> DataSAILAss
 
 def run_c1e(
     ligand_smiles: Mapping[str, str],
-    ligand_weights: Mapping[str, float],
+    ligand_weights: Mapping[str, float] | None = None,
     *,
     splits: Mapping[str, float],
     clusters: int,
     max_sec: int,
     threads: int,
+    _datasail=None,
 ) -> DataSAILAssignments:
     """Run C1e through DataSAIL's Python API and consume its returned mapping."""
-    from datasail.sail import datasail
-
     names = list(splits)
-    result = datasail(
+    weights = (
+        {str(entity_id): 1.0 for entity_id in ligand_smiles}
+        if ligand_weights is None
+        else dict(ligand_weights)
+    )
+    if set(weights) != set(ligand_smiles):
+        raise ValueError("C1e weights must have exactly the same IDs as ligand_smiles")
+    if _datasail is None:
+        from datasail.sail import datasail as _datasail
+    result = _datasail(
         techniques=["C1e"],
         e_type="M",
         e_data=dict(ligand_smiles),
-        e_weights=dict(ligand_weights),
+        e_weights=weights,
         e_sim="ecfp",
         e_clusters=clusters,
         splits=[splits[name] for name in names],

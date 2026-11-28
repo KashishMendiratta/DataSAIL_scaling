@@ -33,19 +33,28 @@ def _load_anchor_labels(dataset: str, strategy: str):
     manifest = json.loads(manifest_path.read_text())
     if manifest.get("seed") != CONFIG["defaults"]["seed"]:
         raise ValueError(f"Expected base seed {CONFIG['defaults']['seed']} in {manifest_path}")
-    split_path = next(iter(sorted((DATASAIL_ROOT / dataset / f"datasail_scaled_{strategy}").glob("C1e/*_splits.tsv"))), None)
-    if split_path is None:
-        raise FileNotFoundError(f"Missing saved DataSAIL anchor split TSV for {dataset}/{strategy}")
-    table = pd.read_csv(split_path, sep="\t")
-    if not {"ID", "Split"}.issubset(table.columns):
-        raise ValueError(f"Unexpected DataSAIL split schema in {split_path}")
-    labels = dict(zip(table["ID"].astype(str), table["Split"].astype(str)))
+    if "anchor_splits" in manifest:
+        labels = {str(key): str(value) for key, value in manifest["anchor_splits"].items()}
+        assignment_source = manifest_path
+    else:
+        # Compatibility with manifests produced before the pipeline consumed
+        # DataSAIL's in-memory return value.
+        split_path = next(iter(sorted((DATASAIL_ROOT / dataset / f"datasail_scaled_{strategy}").glob("C1e/*_splits.tsv"))), None)
+        if split_path is None:
+            raise FileNotFoundError(
+                f"Manifest has no anchor_splits and no historical DataSAIL TSV exists for {dataset}/{strategy}"
+            )
+        table = pd.read_csv(split_path, sep="\t")
+        if not {"ID", "Split"}.issubset(table.columns):
+            raise ValueError(f"Unexpected DataSAIL split schema in {split_path}")
+        labels = dict(zip(table["ID"].astype(str), table["Split"].astype(str)))
+        assignment_source = split_path
     anchor_ids = [str(value) for value in manifest["anchor_ids"]]
     if len(anchor_ids) != len(set(anchor_ids)) or set(anchor_ids) != set(labels):
         raise ValueError(f"Anchor manifest and DataSAIL labels do not match for {dataset}/{strategy}")
     if set(labels.values()) != set(SPLIT_NAMES):
         raise ValueError(f"Expected anchor labels {SPLIT_NAMES}, got {set(labels.values())}")
-    return manifest, labels, split_path
+    return manifest, labels, assignment_source
 
 
 def _order_indices(n: int):
@@ -85,7 +94,7 @@ def _assign_in_order(neighbor_indices, neighbor_distances, anchor_labels, k, ord
 
 
 def run_dataset(dataset: str, strategy: str, output_root: Path, n_jobs: int):
-    manifest, anchor_label_map, split_path = _load_anchor_labels(dataset, strategy)
+    manifest, anchor_label_map, assignment_source = _load_anchor_labels(dataset, strategy)
     frame, source_rows, invalid = load_dataset(dataset)
     ids = frame["_datasail_id"].astype(str).to_numpy()
     id_to_pos = {value: i for i, value in enumerate(ids)}
@@ -149,7 +158,7 @@ def run_dataset(dataset: str, strategy: str, output_root: Path, n_jobs: int):
                 "split_counts": json.dumps({name: counts[name] for name in SPLIT_NAMES}, sort_keys=True),
                 "split_fractions": json.dumps({name: counts[name] / len(frame) for name in SPLIT_NAMES}, sort_keys=True),
                 "anchor_manifest_sha256": hashlib.sha256((_base_dir(dataset, strategy) / "anchor_manifest.json").read_bytes()).hexdigest(),
-                "datasail_split_file": str(split_path.relative_to(ROOT)),
+                "anchor_assignment_source": str(assignment_source.relative_to(ROOT)),
                 "assignments_file": str(assignments_path.relative_to(ROOT)),
             }
             summaries.append(summary)
