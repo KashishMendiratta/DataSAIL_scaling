@@ -4,6 +4,8 @@ This copy uses one dataset registry at `experiments/config/datasets.json` for th
 
 The four public pipeline entry points share `src/pipeline_engine.py`. They use the same valid-SMILES policy, stable `mol_id`, 70/20/10 split ratios, seed default, fingerprint settings, output schema, and run metadata. Results from this workflow are isolated at `results/experiments/unified/`; historical outputs remain in their original directories. Analysis tables are written to `results/analysis/unified/`.
 
+Scaled extension scoring is shared through `ScaledDataSAILSplitter`. Named presets describe the algorithm semantics: `molecular_c1e` uses entity-count balancing and currently preserves the historical all-zero first-split fallback, while `bindingdb_c1e` uses interaction-degree balancing and the `1e-9` score floor. Manifests record the selected preset and its explicit scoring fields; Git history records implementation changes.
+
 ## Pipelines
 
 Run one or more registered dataset names per invocation:

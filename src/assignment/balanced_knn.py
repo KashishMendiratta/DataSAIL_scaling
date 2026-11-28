@@ -7,8 +7,9 @@ considering both similarity to neighbors AND current split sizes.
 import numpy as np
 import pandas as pd
 from sklearn.neighbors import NearestNeighbors
-from collections import Counter
 from typing import Tuple
+
+from src.scaled_splitter import MOLECULAR_C1E, ScaledDataSAILSplitter
 
 
 def balanced_knn_assign(
@@ -50,57 +51,20 @@ def balanced_knn_assign(
     assignments = []
     confidences = []
     
-    # Track current split sizes (start with down-sampled splits)
-    current_counts = Counter(train_splits)
-    total_assigned = len(train_splits)
+    scorer = ScaledDataSAILSplitter.extension_scorer(
+        MOLECULAR_C1E, target_ratios, train_splits.astype(str).tolist(),
+        balance_weight=balance_weight,
+    )
     
     for i in range(len(remaining_fps)):
         neighbor_indices = indices[i]
         neighbor_splits = train_splits.iloc[neighbor_indices].values
         neighbor_distances = distances[i]
         
-        # Compute scores for each split
-        split_scores = {}
-        
-        for split_name in target_ratios.keys():
-            # Similarity score: how many neighbors are in this split?
-            # Weight by distance (closer = higher weight)
-            split_mask = (neighbor_splits == split_name)
-            if split_mask.any():
-                split_distances = neighbor_distances[split_mask]
-                # Convert distances to similarities (0=identical, 1=completely different)
-                similarities = 1 - split_distances
-                similarity_score = similarities.mean()
-            else:
-                similarity_score = 0.0
-            
-            # Balance factor: prefer under-represented splits
-            current_ratio = current_counts[split_name] / total_assigned
-            target_ratio = target_ratios[split_name]
-            
-            # If split is under-represented, boost its score
-            # If over-represented, reduce its score
-            balance_factor = target_ratio / (current_ratio + 1e-10)
-            
-            # Combined score
-            score = similarity_score * (balance_factor ** balance_weight)
-            split_scores[split_name] = score
-        
-        # Assign to split with highest score
-        best_split = max(split_scores, key=split_scores.get)
+        best_split, confidence, _ = scorer.assign(
+            neighbor_splits, 1.0 - neighbor_distances,
+        )
         assignments.append(best_split)
-        
-        # Update counts
-        current_counts[best_split] += 1
-        total_assigned += 1
-        
-        # Confidence = how much better was best split vs others?
-        scores = list(split_scores.values())
-        scores.sort(reverse=True)
-        if len(scores) > 1 and scores[0] > 0:
-            confidence = (scores[0] - scores[1]) / scores[0]
-        else:
-            confidence = 0.5
         confidences.append(confidence)
     
     return np.array(assignments), np.array(confidences)

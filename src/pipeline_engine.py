@@ -188,6 +188,7 @@ def run(name, strategy, sample_ratio=None, seed=None, k=None, n_jobs=1, dry_run=
           'n_valid_rows':len(frame),'n_invalid_smiles':len(invalid),'invalid_ids':invalid['_datasail_id'].astype(str).tolist(),
           'n_anchor_rows':len(anchors),'split_counts':dict(Counter(labels)),'datasail_seconds':datasail_seconds,
           'datasail_result_source':'in_memory','datasail_anchor_clusters':10,'datasail_max_sec':100,
+          'extension_preset':'molecular_c1e',
           'total_seconds':total_seconds,'runtime_scope':'end-to-end pipeline (load through split and metadata preparation)','n_jobs':n_jobs,
           'git_commit':commit,'git_worktree_dirty':dirty,'python_version':platform.python_version(),
           'container_image':_container_ref(),'condor_job_id':_condor_job_id(),
@@ -196,6 +197,8 @@ def run(name, strategy, sample_ratio=None, seed=None, k=None, n_jobs=1, dry_run=
     (split_root/'anchor_manifest.json').write_text(json.dumps({
         'format_version':2,'dataset':name,'method':meta['method'],'seed':seed,
         'sample_ratio':sample_ratio,'assignment_source':'datasail_in_memory_return',
+        'extension_preset':'molecular_c1e','balance_basis':'entity_count',
+        'zero_evidence_policy':'legacy_first_split',
         'anchor_ids':sampled[id_col].astype(str).tolist(),
         'anchor_splits':{entity_id:split_by_id[entity_id] for entity_id in sampled[id_col].astype(str)},
     },indent=2)+'\n')

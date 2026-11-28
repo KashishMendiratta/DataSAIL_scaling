@@ -92,6 +92,18 @@ class AssignmentTests(unittest.TestCase):
         self.assertTrue(np.isfinite(confidence).all())
         self.assertTrue(np.all((confidence >= 0) & (confidence <= 1)))
 
+    def test_balanced_knn_all_zero_similarity_characterizes_train_fallback(self):
+        anchors = np.eye(9, dtype=np.uint8)
+        query = np.zeros((1, 9), dtype=np.uint8)
+        splits = pd.Series(["train"] * 7 + ["val", "test"])
+        assignments, confidence = balanced_knn_assign(
+            anchors, splits, query, k=9,
+            target_ratios={"train": 0.7, "val": 0.2, "test": 0.1},
+            balance_weight=2.0, n_jobs=1,
+        )
+        self.assertEqual(assignments.tolist(), ["train"])
+        self.assertEqual(confidence.tolist(), [0.5])
+
     def test_assignment_quality_reports_distribution_and_confidence(self):
         metrics = evaluate_assignment_quality(
             np.asarray(["train", "train", "test"]), np.asarray([0.9, 0.4, 0.8])

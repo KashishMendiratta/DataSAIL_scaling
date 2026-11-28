@@ -12,7 +12,6 @@ import resource
 import sqlite3
 import sys
 import time
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +20,7 @@ from rdkit import Chem, DataStructs, RDLogger
 from rdkit.Chem.rdFingerprintGenerator import GetMorganGenerator
 
 from src.datasail_adapter import run_c1e
+from src.scaled_splitter import BINDINGDB_C1E, ScaledDataSAILSplitter
 
 
 RDLogger.DisableLog("rdApp.*")
@@ -115,10 +115,11 @@ def assign_remaining_ligands(
     confidence = np.full(len(frame), np.nan, dtype=float)
     labels[anchor_positions] = anchor_splits
     confidence[anchor_positions] = 1.0
-    current_weight = Counter()
-    for split, degree in zip(anchor_splits, frame.iloc[anchor_positions]["degree"]):
-        current_weight[str(split)] += int(degree)
-    total_weight = sum(current_weight.values())
+    scorer = ScaledDataSAILSplitter.extension_scorer(
+        BINDINGDB_C1E, SPLIT_RATIOS, anchor_splits,
+        balance_weight=balance_weight,
+        initial_weights=frame.iloc[anchor_positions]["degree"].to_numpy(),
+    )
     remaining = np.setdiff1d(np.arange(len(frame)), anchor_positions, assume_unique=True)
     rng = np.random.default_rng(seed)
     remaining = remaining[rng.permutation(len(remaining))]
@@ -127,25 +128,12 @@ def assign_remaining_ligands(
         query = _fingerprint(generator, frame.iloc[position]["canonical_smiles"])
         similarities = np.asarray(DataStructs.BulkTanimotoSimilarity(query, anchor_fps))
         neighbors = np.argpartition(-similarities, k - 1)[:k]
-        scores = {}
-        for split, target in SPLIT_RATIOS.items():
-            mask = anchor_splits[neighbors] == split
-            similarity = float(similarities[neighbors][mask].mean()) if mask.any() else 0.0
-            current_ratio = current_weight[split] / max(total_weight, 1)
-            balance = target / max(current_ratio, 1e-12)
-            # A tiny baseline lets balance resolve zero-similarity ties instead of
-            # sending every chemically remote ligand to the first split.
-            scores[split] = (similarity + 1e-9) * balance**balance_weight
-        ordered = sorted(scores.items(), key=lambda item: item[1], reverse=True)
-        best = ordered[0][0]
+        best, score_confidence, _ = scorer.assign(
+            anchor_splits[neighbors], similarities[neighbors],
+            entity_weight=int(frame.iloc[position]["degree"]),
+        )
         labels[position] = best
-        if ordered[0][1] > 0:
-            confidence[position] = (ordered[0][1] - ordered[1][1]) / ordered[0][1]
-        else:
-            confidence[position] = 0.0
-        degree = int(frame.iloc[position]["degree"])
-        current_weight[best] += degree
-        total_weight += degree
+        confidence[position] = score_confidence
     return labels, confidence
 
 
@@ -328,6 +316,8 @@ def run_scaled_c1e(
         "anchor_degree_sum": int(anchors.degree.sum()),
         "k": k,
         "balance_weight": balance_weight,
+        "extension_preset": BINDINGDB_C1E.name,
+        "balance_basis": BINDINGDB_C1E.balance_basis,
         "clusters": clusters,
         "max_sec": max_sec,
         "threads": threads,

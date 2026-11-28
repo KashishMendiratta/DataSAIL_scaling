@@ -15,6 +15,7 @@ from sklearn.neighbors import NearestNeighbors
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from src.pipeline_engine import CONFIG, SPLIT_ROOT, DATASAIL_ROOT, fingerprint_matrix, load_dataset  # noqa: E402
+from src.scaled_splitter import MOLECULAR_C1E, ScaledDataSAILSplitter  # noqa: E402
 
 K_VALUES = (1, 3, 5, 10, 20)
 ORDER_SEEDS = (11, 23, 42, 101, 202)
@@ -66,30 +67,19 @@ def _order_indices(n: int):
 
 def _assign_in_order(neighbor_indices, neighbor_distances, anchor_labels, k, order, target_ratios, balance_weight):
     """Apply the shared balanced-kNN scoring rule using cached neighbors."""
-    counts = Counter(anchor_labels.tolist())
-    assigned_total = len(anchor_labels)
+    scorer = ScaledDataSAILSplitter.extension_scorer(
+        MOLECULAR_C1E, target_ratios, anchor_labels.tolist(),
+        balance_weight=balance_weight,
+    )
     output = np.empty(len(order), dtype=object)
     confidences = np.empty(len(order), dtype=float)
     for query_pos in order:
         indices = neighbor_indices[query_pos, :k]
         distances = neighbor_distances[query_pos, :k]
         neighbor_splits = anchor_labels[indices]
-        scores = {}
-        for split_name, target_ratio in target_ratios.items():
-            mask = neighbor_splits == split_name
-            if mask.any():
-                similarity = (1.0 - distances[mask]).mean()
-            else:
-                similarity = 0.0
-            current_ratio = counts[split_name] / assigned_total
-            balance_factor = target_ratio / (current_ratio + 1e-10)
-            scores[split_name] = similarity * (balance_factor ** balance_weight)
-        chosen = max(scores, key=scores.get)
+        chosen, confidence, _ = scorer.assign(neighbor_splits, 1.0 - distances)
         output[query_pos] = chosen
-        counts[chosen] += 1
-        assigned_total += 1
-        ranked = sorted(scores.values(), reverse=True)
-        confidences[query_pos] = ((ranked[0] - ranked[1]) / ranked[0]) if len(ranked) > 1 and ranked[0] > 0 else 0.5
+        confidences[query_pos] = confidence
     return output, confidences
 
 
